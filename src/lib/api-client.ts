@@ -2,7 +2,42 @@ import type { ApiVideo } from "@/lib/mock-videos";
 
 export type { ApiVideo };
 
-export const API = "https://vhx-api-zgh1.onrender.com";
+// PocketBase API
+export const API = "https://sexplosive-6s83dc.db.enzonic.com";
+
+// Original Render search API
+const SEARCH_API = "https://vhx-api-zgh1.onrender.com";
+
+const COLLECTIONS = {
+  categories: "categories",
+  shorts: "shorts",
+};
+
+type PBRecord = {
+  id: string;
+  title?: string;
+  name?: string;
+  thumbnail?: string;
+  thumbnailUrl?: string;
+  contentUrl?: string;
+  video?: string;
+  default_quality_url?: string;
+  hd_quality?: string;
+  low_quality?: string;
+  uhd_quality?: string;
+  duration?: string;
+  views?: string | number;
+  category?: string;
+  [key: string]: any;
+};
+
+type PBResponse = {
+  page: number;
+  perPage: number;
+  totalItems: number;
+  totalPages: number;
+  items: PBRecord[];
+};
 
 type ListResponse = {
   success: boolean;
@@ -11,90 +46,203 @@ type ListResponse = {
   error?: string;
 };
 
-/*
- * The upstream API does not include an id field, so derive a stable one
- * from the video's stream/thumbnail URL. This keeps /watch/$id links,
- * saved-video storage and per-video suggestions working.
- */
+/* VIDEO CONVERTER */
+
 function hashString(str: string) {
   let h = 2166136261;
+
   for (let i = 0; i < str.length; i++) {
     h ^= str.charCodeAt(i);
     h = Math.imul(h, 16777619);
   }
+
   return Math.abs(h).toString(36);
 }
 
-function withIds(videos: ApiVideo[] | undefined): ApiVideo[] {
-  return (videos ?? []).map((v, i) => ({
-    ...v,
+function withIds(records: PBRecord[]): ApiVideo[] {
+  return records.map((record) => ({
+    ...record,
     id:
-      v.id ||
-      `v-${hashString(v.default_quality_url || v.thumbnail || v.title || String(i))}`,
-  }));
+      record.id ||
+      `v-${hashString(
+        record.default_quality_url ||
+        record.contentUrl ||
+        record.thumbnail ||
+        record.title ||
+        "video",
+      )}`,
+
+    title: record.title || record.name || "Untitled",
+
+    thumbnail:
+      record.thumbnail ||
+      record.thumbnailUrl ||
+      "",
+
+    default_quality_url:
+      record.default_quality_url ||
+      record.contentUrl ||
+      record.video ||
+      record.hd_quality ||
+      record.uhd_quality ||
+      record.low_quality ||
+      "",
+  })) as ApiVideo[];
 }
 
-async function getJson<T extends { success: boolean; error?: string }>(
-  path: string,
-): Promise<T> {
-  const response = await fetch(`${API}${path}`);
+/* POCKETBASE FETCH */
 
-  const text = await response.text();
+async function getRecords(
+  collection: string,
+  {
+    page = 1,
+    perPage = 100,
+    filter = "",
+  }: {
+    page?: number;
+    perPage?: number;
+    filter?: string;
+  } = {},
+): Promise<PBResponse> {
+  const params = new URLSearchParams({
+    page: String(page),
+    perPage: String(perPage),
+  });
+
+  if (filter) {
+    params.set("filter", filter);
+  }
+
+  const response = await fetch(
+    `${API}/api/collections/${collection}/records?${params}`,
+  );
 
   if (!response.ok) {
     throw new Error(
-      `API request failed: ${response.status} ${response.statusText}`,
+      `PocketBase error: ${response.status} ${response.statusText}`,
     );
   }
 
-  let data: T;
-
-  try {
-    data = JSON.parse(text) as T;
-  } catch {
-    throw new Error(
-      `API returned invalid JSON from ${path}`,
-    );
-  }
-
-  if (!data.success) {
-    throw new Error(data.error || "API error");
-  }
-
-  return data;
+  return response.json();
 }
 
-/**
- * GET /api/health
- */
-export async function fetchHealth() {
-  return getJson<{
-    success: boolean;
-    status: string;
-  }>("/api/health");
-}
+/* FETCH ALL RECORDS */
 
-/**
- * GET /api/home?limit=10
- */
-export async function fetchHome(limit = 10) {
-  const data = await getJson<ListResponse>(
-    `/api/home?limit=${limit}`,
+async function getAllRecords(
+  collection: string,
+): Promise<PBRecord[]> {
+  const first = await getRecords(collection, {
+    page: 1,
+    perPage: 500,
+  });
+
+  const records = [...first.items];
+
+  const remainingPages = Array.from(
+    { length: Math.max(0, first.totalPages - 1) },
+    (_, index) => index + 2,
   );
 
+  const pages = await Promise.all(
+    remainingPages.map((page) =>
+      getRecords(collection, {
+        page,
+        perPage: 500,
+      }),
+    ),
+  );
+
+  pages.forEach((page) => {
+    records.push(...page.items);
+  });
+
+  return records;
+}
+
+/* RANDOM SHUFFLE */
+
+function shuffleVideos<T>(videos: T[]): T[] {
+  const shuffled = [...videos];
+
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+
+    [shuffled[i], shuffled[j]] = [
+      shuffled[j],
+      shuffled[i],
+    ];
+  }
+
+  return shuffled;
+}
+
+/* HEALTH CHECK */
+
+export async function fetchHealth() {
+  const response = await fetch(`${API}/api/health`);
+
+  if (!response.ok) {
+    throw new Error("PocketBase is unreachable");
+  }
+
+  return response.json();
+}
+
+/* HOMEPAGE: 300 RANDOM VIDEOS */
+
+export async function fetchHome(limit = 300) {
+  const records = await getAllRecords(
+    COLLECTIONS.categories,
+  );
+
+  const validRecords = records.filter((record) =>
+    Boolean(
+      record.default_quality_url ||
+      record.contentUrl ||
+      record.video ||
+      record.hd_quality ||
+      record.uhd_quality ||
+      record.low_quality,
+    ),
+  );
+
+  const videos = shuffleVideos(
+    withIds(validRecords),
+  ).slice(0, limit);
+
   return {
-    count: data.count ?? 0,
-    videos: withIds(data.videos),
+    count: videos.length,
+    videos,
   };
 }
 
-/**
- * GET /api/search?q=hello&pages=3&limit=20
- *
- * or:
- *
- * GET /api/search?q=hello&pages=all&limit=100
- */
+/* CATEGORY */
+
+export async function fetchCategory(
+  category: string,
+  limit = 30,
+) {
+  const escaped = category
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"');
+
+  const records = await getRecords(
+    COLLECTIONS.categories,
+    {
+      page: 1,
+      perPage: limit,
+      filter: `category = "${escaped}"`,
+    },
+  );
+
+  return {
+    count: records.totalItems,
+    videos: withIds(records.items),
+  };
+}
+
+/* SEARCH: ORIGINAL RENDER API */
+
 export async function fetchSearch(
   q: string,
   {
@@ -105,31 +253,55 @@ export async function fetchSearch(
     limit?: number;
   } = {},
 ) {
-  const data = await getJson<ListResponse>(
-    `/api/search?q=${encodeURIComponent(q)}&pages=${pages}&limit=${limit}`,
+  const response = await fetch(
+    `${SEARCH_API}/api/search?q=${encodeURIComponent(q)}&pages=${pages}&limit=${limit}`,
   );
+
+  const text = await response.text();
+
+  if (!response.ok) {
+    throw new Error(
+      `Search API failed: ${response.status} ${response.statusText}`,
+    );
+  }
+
+  let data: ListResponse;
+
+  try {
+    data = JSON.parse(text) as ListResponse;
+  } catch {
+    throw new Error("Search API returned invalid JSON");
+  }
+
+  if (!data.success) {
+    throw new Error(data.error || "Search API error");
+  }
 
   return {
     count: data.count ?? 0,
-    videos: withIds(data.videos),
+    videos: withIds((data.videos ?? []) as PBRecord[]),
   };
 }
 
-/**
- * There is intentionally NO fetchVideo().
- *
- * The API already gives us:
- *
- * video.default_quality_url
- *
- * from /api/home and /api/search.
- *
- * The watch page uses that URL directly.
- */
+/* SHORTS */
 
-/**
- * "PT00H12M30S" -> "12:30"
- */
+export async function fetchShorts(limit = 30) {
+  const records = await getRecords(
+    COLLECTIONS.shorts,
+    {
+      page: 1,
+      perPage: limit,
+    },
+  );
+
+  return {
+    count: records.totalItems,
+    videos: withIds(records.items),
+  };
+}
+
+/* DURATION FORMATTER */
+
 export function formatDuration(iso: string) {
   const match =
     /^PT(\d+)H(\d+)M(\d+)S$/.exec(iso ?? "");
