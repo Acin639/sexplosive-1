@@ -12,7 +12,7 @@ export function SiteFooter() {
         </p>
         <nav className="mt-4 flex items-center justify-center gap-5 text-xs">
           <Link to="/about" className="text-muted-foreground hover:text-accent">About</Link>
-          <Link to="/terms" className="text-muted-foreground hover:text-accent">Terms &amp; Conditions</Link>
+          <Link to="/terms" className="text-muted-foreground hover:text-accent">Terms &amp; Conditions apply</Link>
         </nav>
         <p className="mt-3 text-xs text-muted-foreground">
           This site is built using <span className="text-accent">vhx engine</span>.
