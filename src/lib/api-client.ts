@@ -9,7 +9,6 @@ export const API = "https://sexplosive-6s83dc.db.enzonic.com";
 const SEARCH_API = "https://vhx-api-zgh1.onrender.com";
 
 const COLLECTIONS = {
-  categories: "categories",
   shorts: "shorts",
 };
 
@@ -62,6 +61,7 @@ function hashString(str: string) {
 function withIds(records: PBRecord[]): ApiVideo[] {
   return records.map((record) => ({
     ...record,
+
     id:
       record.id ||
       `v-${hashString(
@@ -176,6 +176,19 @@ function shuffleVideos<T>(videos: T[]): T[] {
   return shuffled;
 }
 
+/* VALID VIDEO FILTER */
+
+function isValidVideo(record: PBRecord) {
+  return Boolean(
+    record.default_quality_url ||
+    record.contentUrl ||
+    record.video ||
+    record.hd_quality ||
+    record.uhd_quality ||
+    record.low_quality
+  );
+}
+
 /* HEALTH CHECK */
 
 export async function fetchHealth() {
@@ -188,23 +201,14 @@ export async function fetchHealth() {
   return response.json();
 }
 
-/* HOMEPAGE: 300 RANDOM VIDEOS */
+/* HOMEPAGE: 300 RANDOM SHORTS */
 
 export async function fetchHome(limit = 300) {
   const records = await getAllRecords(
-    COLLECTIONS.categories,
+    COLLECTIONS.shorts,
   );
 
-  const validRecords = records.filter((record) =>
-    Boolean(
-      record.default_quality_url ||
-      record.contentUrl ||
-      record.video ||
-      record.hd_quality ||
-      record.uhd_quality ||
-      record.low_quality,
-    ),
-  );
+  const validRecords = records.filter(isValidVideo);
 
   const videos = shuffleVideos(
     withIds(validRecords),
@@ -216,7 +220,7 @@ export async function fetchHome(limit = 300) {
   };
 }
 
-/* CATEGORY */
+/* CATEGORY: SEARCH SHORTS BY CATEGORY */
 
 export async function fetchCategory(
   category: string,
@@ -227,7 +231,7 @@ export async function fetchCategory(
     .replace(/"/g, '\\"');
 
   const records = await getRecords(
-    COLLECTIONS.categories,
+    COLLECTIONS.shorts,
     {
       page: 1,
       perPage: limit,
@@ -235,9 +239,11 @@ export async function fetchCategory(
     },
   );
 
+  const validRecords = records.items.filter(isValidVideo);
+
   return {
     count: records.totalItems,
-    videos: withIds(records.items),
+    videos: withIds(validRecords),
   };
 }
 
@@ -294,9 +300,11 @@ export async function fetchShorts(limit = 30) {
     },
   );
 
+  const validRecords = records.items.filter(isValidVideo);
+
   return {
     count: records.totalItems,
-    videos: withIds(records.items),
+    videos: withIds(validRecords),
   };
 }
 
