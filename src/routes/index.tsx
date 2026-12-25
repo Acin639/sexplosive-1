@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { SiteLayout } from "@/components/site/SiteLayout";
-import { HeroSlider } from "@/components/site/HeroSlider";
+import { BrandCarousel } from "@/components/site/HeroSlider";
 import { CategoryBox } from "@/components/site/CategoryBox";
 import { VideoCard, VideoGrid } from "@/components/site/VideoGrid";
 import { ShortsRow } from "@/components/site/ShortsRow";
@@ -44,7 +44,7 @@ function Index() {
   return (
     <SiteLayout>
       <div className="space-y-8">
-        <HeroSlider />
+        <BrandCarousel />
         <AdSlot slot="home-top" />
         <CategoryBox videos={data?.videos} />
         <section>
